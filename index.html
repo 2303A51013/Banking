@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Official Banking Web App</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #eef1f5;
+            text-align: center;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #222;
+        }
+
+        .bank-app {
+            background: #fff;
+            max-width: 600px;
+            margin: 20px auto;
+            padding: 25px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        input, select {
+            padding: 10px;
+            width: 80%;
+            font-size: 16px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+        }
+
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            background-color: #007bff;
+            color: white;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        .output {
+            margin-top: 20px;
+            font-size: 16px;
+            color: #333;
+            text-align: left;
+            white-space: pre-wrap;
+        }
+
+        .account-list {
+            margin-top: 20px;
+            text-align: left;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Official Banking System</h1>
+
+    <div class="bank-app">
+        <h2>Create Account</h2>
+        <input type="text" id="accountHolder" placeholder="Account Holder Name" />
+        <select id="accountType">
+            <option value="savings">Savings</option>
+            <option value="fixed">Fixed Deposit</option>
+            <option value="current">Current</option>
+        </select>
+        <button onclick="createAccount()">Create Account</button>
+
+        <hr />
+
+        <h2>Perform Operation</h2>
+        <select id="accountSelect"></select><br/>
+        <input type="number" id="amount" placeholder="Amount" />
+        <button onclick="deposit()">Deposit</button>
+        <button onclick="withdraw()">Withdraw</button>
+        <button onclick="transfer()">Transfer</button>
+        <button onclick="undoLast()">Undo Last Transaction</button>
+        <button onclick="showBalance()">Show Balance & Interest</button>
+
+        <div class="output" id="output"></div>
+
+        <hr />
+
+        <h2>All Accounts</h2>
+        <div class="account-list" id="accountList"></div>
+    </div>
+
+    <script>
+        // === Observer Pattern ===
+        class Customer {
+            constructor(name) {
+                this.name = name;
+            }
+
+            notify(message) {
+                displayNotification(`[Notification for ${this.name}] ${message}`);
+            }
+        }
+
+        class Account {
+            #balance;
+            constructor(holderName, interestStrategy) {
+                this.holderName = holderName;
+                this.interestStrategy = interestStrategy;
+                this.#balance = 0;
+                this.observers = [];
+            }
+
+            addObserver(observer) {
+                this.observers.push(observer);
+            }
+
+            notifyObservers(message) {
+                this.observers.forEach(obs => obs.notify(message));
+            }
+
+            deposit(amount) {
+                if (amount <= 0) return "Amount must be positive.";
+                this.#balance += amount;
+                this.notifyObservers(`Deposited $${amount}. New Balance: $${this.#balance}`);
+                return `Deposited $${amount}.`;
+            }
+
+            withdraw(amount) {
+                if (amount <= 0) return "Amount must be positive.";
+                if (amount > this.#balance) return "Insufficient funds.";
+                this.#balance -= amount;
+                this.notifyObservers(`Withdrew $${amount}. New Balance: $${this.#balance}`);
+                return `Withdrew $${amount}.`;
+            }
+
+            transfer(targetAccount, amount) {
+                if (amount <= 0) return "Amount must be positive.";
+                if (amount > this.#balance) return "Insufficient funds.";
+                this.#balance -= amount;
+                targetAccount.receiveTransfer(amount);
+                this.notifyObservers(`Transferred $${amount} to ${targetAccount.holderName}`);
+                return `Transferred $${amount} to ${targetAccount.holderName}.`;
+            }
+
+            receiveTransfer(amount) {
+                this.#balance += amount;
+                this.notifyObservers(`Received $${amount}`);
+            }
+
+            getBalance() {
+                return this.#balance;
+            }
+
+            getBalanceWithInterest() {
+                const interest = this.interestStrategy.calculateInterest(this.#balance);
+                return `Balance: $${this.#balance}, Interest: $${interest.toFixed(2)}`;
+            }
+        }
+
+        // === Strategy Pattern ===
+        class SavingsInterestStrategy {
+            calculateInterest(balance) {
+                return balance * 0.04;
+            }
+        }
+
+        class FixedDepositInterestStrategy {
+            calculateInterest(balance) {
+                return balance * 0.06;
+            }
+        }
+
+        class CurrentAccountInterestStrategy {
+            calculateInterest(balance) {
+                return balance * 0.01;
+            }
+        }
+
+        // === Command Pattern ===
+        class Command {
+            execute() {}
+            undo() {}
+        }
+
+        class DepositCommand extends Command {
+            constructor(account, amount) {
+                super();
+                this.account = account;
+                this.amount = amount;
+            }
+
+            execute() {
+                return this.account.deposit(this.amount);
+            }
+
+            undo() {
+                this.account.withdraw(this.amount);
+            }
+        }
+
+        class WithdrawCommand extends Command {
+            constructor(account, amount) {
+                super();
+                this.account = account;
+                this.amount = amount;
+            }
+
+            execute() {
+                return this.account.withdraw(this.amount);
+            }
+
+            undo() {
+                this.account.deposit(this.amount);
+            }
+        }
+
+        class TransferCommand extends Command {
+            constructor(fromAccount, toAccount, amount) {
+                super();
+                this.fromAccount = fromAccount;
+                this.toAccount = toAccount;
+                this.amount = amount;
+            }
+
+            execute() {
+                return this.fromAccount.transfer(this.toAccount, this.amount);
+            }
+
+            undo() {
+                this.toAccount.transfer(this.fromAccount, this.amount);
+            }
+        }
+
+        // Application State
+        const accounts = [];
+        let lastCommand = null;
+
+        function createAccount() {
+            const name = document.getElementById('accountHolder').value.trim();
+            const type = document.getElementById('accountType').value;
+
+            if (!name) return displayOutput("Enter account holder name.");
+
+            let strategy = null;
+            if (type === "savings") strategy = new SavingsInterestStrategy();
+            else if (type === "fixed") strategy = new FixedDepositInterestStrategy();
+            else strategy = new CurrentAccountInterestStrategy();
+
+            const newAccount = new Account(name, strategy);
+            const customer = new Customer(name);
+            newAccount.addObserver(customer);
+
+            accounts.push(newAccount);
+            updateAccountList();
+            displayOutput(`Created ${type} account for ${name}.`);
+        }
+
+        function getSelectedAccount() {
+            const index = document.getElementById('accountSelect').value;
+            if (index === "") return null;
+            return accounts[index];
+        }
+
+        function deposit() {
+            const account = getSelectedAccount();
+            if (!account) return displayOutput("Select account.");
+
+            const amount = parseFloat(document.getElementById('amount').value);
+            const cmd = new DepositCommand(account, amount);
+            lastCommand = cmd;
+            const result = cmd.execute();
+            displayOutput(result);
+            updateAccountList();
+        }
+
+        function withdraw() {
+            const account = getSelectedAccount();
+            if (!account) return displayOutput("Select account.");
+
+            const amount = parseFloat(document.getElementById('amount').value);
+            const cmd = new WithdrawCommand(account, amount);
+            lastCommand = cmd;
+            const result = cmd.execute();
+            displayOutput(result);
+            updateAccountList();
+        }
+
+        function transfer() {
+            const fromAccount = getSelectedAccount();
+            if (!fromAccount) return displayOutput("Select an account to transfer from.");
+
+            const toAccount = accounts.find(acc => acc !== fromAccount);
+            if (!toAccount) return displayOutput("No other account to transfer to.");
+
+            const amount = parseFloat(document.getElementById('amount').value);
+            const cmd = new TransferCommand(fromAccount, toAccount, amount);
+            lastCommand = cmd;
+            const result = cmd.execute();
+            displayOutput(result);
+            updateAccountList();
+        }
+
+        function undoLast() {
+            if (lastCommand) {
+                lastCommand.undo();
+                displayOutput("Last transaction undone.");
+                updateAccountList();
+                lastCommand = null;
+            } else {
+                displayOutput("No transaction to undo.");
+            }
+        }
+
+        function showBalance() {
+            const account = getSelectedAccount();
+            if (!account) return displayOutput("Select account.");
+            const result = account.getBalanceWithInterest();
+            displayOutput(result);
+        }
+
+        function updateAccountList() {
+            const select = document.getElementById('accountSelect');
+            const list = document.getElementById('accountList');
+            select.innerHTML = "";
+            list.innerHTML = "";
+
+            accounts.forEach((acc, index) => {
+                const option = document.createElement('option');
+                option.value = index;
+                option.text = `${acc.holderName}`;
+                select.appendChild(option);
+
+                list.innerHTML += `${index + 1}. ${acc.holderName}: Balance $${acc.getBalance()}<br/>`;
+            });
+        }
+
+        function displayOutput(message) {
+            document.getElementById('output').innerText = message;
+        }
+
+        function displayNotification(message) {
+            console.log(message);
+        }
+    </script>
+</body>
+
+</html>
